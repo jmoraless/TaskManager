@@ -1,0 +1,290 @@
+﻿@using TaskManagement.Domain.Entities
+@using TaskManagement.Services
+@inject TaskService TaskService
+@inject IJSRuntime JSRuntime
+
+
+<div class="row mb-3">
+    <div class="col">
+        <button class="btn btn-primary" @onclick="OpenCreateModal">
+            Nueva Tarea
+        </button>
+        
+        <div class="btn-group ms-2">
+            <button class="btn btn-outline-secondary"
+                    style="@(selectedFilter == "all" ? "background-color: #6c757d; color: white;" : "")"
+                    @onclick="OnFilterAll">
+                Todas
+            </button>
+            <button class="btn btn-outline-warning"
+                    style="@(selectedFilter == "pending" ? "background-color: #ffc107; color: black;" : "")"
+                    @onclick="OnFilterPending">
+                Pendientes
+            </button>
+            <button class="btn btn-outline-primary"
+                    style="@(selectedFilter == "progress" ? "background-color: #0d6efd; color: white;" : "")"
+                    @onclick="OnFilterProgress">
+                En Progreso
+            </button>
+            <button class="btn btn-outline-success"
+                    style="@(selectedFilter == "completed" ? "background-color: #198754; color: white;" : "")"
+                    @onclick="OnFilterCompleted">
+                Completadas
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Cargando...</span>
+        </div>
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th>Título</th>
+                    <th>Descripción</th>
+                    <th>Estado</th>
+                    <th>Tiempo Estimado</th>
+                    <th>Tiempo Transcurrido</th>
+                    <th>Fecha Creación</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var task in filteredTasks)
+                {
+                    var elapsedTime = TaskService.GetElapsedTimeForTask(task);
+                    var elapsedText = TaskService.FormatElapsedTime(elapsedTime);
+
+                    <tr>
+                        <td><strong>@task.Title</strong></td>
+                        <td>@task.Description</td>
+                        <td>
+                            <span class="badge @TaskService.GetStatusBadgeClass(task.Status)">
+                                @TaskService.GetStatusName(task.Status)
+                            </span>
+                        </td>
+                        <td>@task.EstimatedHours h @task.EstimatedMinutes m</td>
+                        <td>
+                            @if (task.Status == TaskStatusEnum.InProgress || task.Status == TaskStatusEnum.Completed)
+                            {
+                                <span class="fw-bold">@elapsedText</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">--</span>
+                            }
+                        </td>
+                        <td>@task.CreatedDate.ToString("dd/MM/yyyy HH:mm")</td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                @if (task.Status == TaskStatusEnum.Pending)
+                                {
+                                    <button class="btn btn-primary" @onclick="() => StartTask(task.Id)">
+                                        Iniciar
+                                    </button>
+                                }
+                                @if (task.Status == TaskStatusEnum.InProgress)
+                                {
+                                    <button class="btn btn-success" @onclick="() => CompleteTask(task.Id)">
+                                        Completar
+                                    </button>
+                                }
+                                <button class="btn btn-warning" @onclick="() => OpenEditModal(task.Id)">
+                                    Editar
+                                </button>
+                                <button class="btn btn-danger" @onclick="() => DeleteTask(task.Id)">
+                                    Eliminar
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (showCreateModal)
+{
+    <div class="modal show d-block" tabindex="-1" role="dialog" style="display:block; background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Crear Nueva Tarea</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <TaskForm ModalTitle="Crear Nueva Tarea"
+                              OnSave="CreateTask"
+                              OnCancel="CloseModal" />
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showEditModal)
+{
+    <div class="modal show d-block" tabindex="-1" role="dialog" style="display:block; background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Editar Tarea</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <TaskForm TaskId="@editingTaskId"
+                              ModalTitle="Editar Tarea"
+                              OnSave="UpdateTask"
+                              OnCancel="CloseModal" />
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<TaskItem> tasks = new();
+    private List<TaskItem> filteredTasks = new();
+    private bool isLoading = true;
+    private bool showCreateModal = false;
+    private bool showEditModal = false;
+    private int editingTaskId;
+    private string selectedFilter = "all";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTasks();
+    }
+
+    private async Task LoadTasks()
+    {
+        isLoading = true;
+        tasks = (await TaskService.GetAllTasksAsync()).ToList();
+        ApplyFilter();
+        isLoading = false;
+    }
+
+    private void ApplyFilter()
+    {
+        filteredTasks = selectedFilter switch
+        {
+            "pending" => tasks.Where(t => t.Status == TaskStatusEnum.Pending).ToList(),
+            "progress" => tasks.Where(t => t.Status == TaskStatusEnum.InProgress).ToList(),
+            "completed" => tasks.Where(t => t.Status == TaskStatusEnum.Completed).ToList(),
+            _ => tasks.ToList()
+        };
+    }
+
+    // Métodos individuales para cada filtro
+    private void OnFilterAll() => SetFilter("all");
+    private void OnFilterPending() => SetFilter("pending");
+    private void OnFilterProgress() => SetFilter("progress");
+    private void OnFilterCompleted() => SetFilter("completed");
+
+    private void SetFilter(string filter)
+    {
+        selectedFilter = filter;
+        ApplyFilter();
+        StateHasChanged();
+    }
+
+    private void OpenCreateModal()
+    {
+        showCreateModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenEditModal(int taskId)
+    {
+        editingTaskId = taskId;
+        showEditModal = true;
+        StateHasChanged();
+    }
+
+    private void CloseModal()
+    {
+        showCreateModal = false;
+        showEditModal = false;
+        StateHasChanged();
+    }
+
+    private async Task CreateTask(TaskItem task)
+    {
+        try
+        {
+            await TaskService.CreateTaskAsync(task);
+            await LoadTasks();
+            CloseModal();
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al crear la tarea: {ex.Message}");
+        }
+    }
+
+    private async Task UpdateTask(TaskItem task)
+    {
+        try
+        {
+            await TaskService.UpdateTaskAsync(task);
+            await LoadTasks();
+            CloseModal();
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al actualizar la tarea: {ex.Message}");
+        }
+    }
+
+    private async Task StartTask(int taskId)
+    {
+        try
+        {
+            await TaskService.UpdateTaskStatusAsync(taskId, TaskStatusEnum.InProgress);
+            await LoadTasks();
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al iniciar la tarea: {ex.Message}");
+        }
+    }
+
+    private async Task CompleteTask(int taskId)
+    {
+        try
+        {
+            await TaskService.UpdateTaskStatusAsync(taskId, TaskStatusEnum.Completed);
+            await LoadTasks();
+        }
+        catch (Exception ex)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", $"Error al completar la tarea: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteTask(int taskId)
+    {
+        if (await JSRuntime.InvokeAsync<bool>("confirm", "¿Estás seguro de eliminar esta tarea?"))
+        {
+            try
+            {
+                await TaskService.DeleteTaskAsync(taskId);
+                await LoadTasks();
+            }
+            catch (Exception ex)
+            {
+                await JSRuntime.InvokeVoidAsync("alert", $"Error al eliminar la tarea: {ex.Message}");
+            }
+        }
+    }
+}

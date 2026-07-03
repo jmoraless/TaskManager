@@ -1,0 +1,87 @@
+﻿@using Microsoft.AspNetCore.Components.Forms
+@using TaskManagement.Domain.Entities
+@using TaskManagement.Services
+@inject TaskService TaskService
+@inject IJSRuntime JSRuntime
+
+<EditForm Model="@Task" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label class="form-label">Título *</label>
+        <InputText class="form-control" @bind-Value="Task.Title" />
+        <ValidationMessage For="() => Task.Title" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Descripción</label>
+        <InputTextArea class="form-control" @bind-Value="Task.Description" rows="3" />
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Horas Estimadas</label>
+            <InputNumber class="form-control" @bind-Value="Task.EstimatedHours" min="0" />
+            <ValidationMessage For="() => Task.EstimatedHours" />
+        </div>
+        <div class="col-md-6 mb-3">
+            <label class="form-label">Minutos Estimados</label>
+            <InputNumber class="form-control" @bind-Value="Task.EstimatedMinutes" min="0" max="59" />
+            <ValidationMessage For="() => Task.EstimatedMinutes" />
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Estado</label>
+        <InputSelect class="form-select" @bind-Value="Task.Status">
+            @foreach (TaskStatusEnum status in Enum.GetValues(typeof(TaskStatusEnum)))
+            {
+                <option value="@status">@TaskService.GetStatusName(status)</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" @onclick="OnCancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit">
+            @(Task.Id == 0 ? "Crear" : "Actualizar")
+        </button>
+    </div>
+</EditForm>
+
+@code {
+    [Parameter] public string ModalTitle { get; set; } = string.Empty;
+    [Parameter] public int TaskId { get; set; } = 0;
+    [Parameter] public EventCallback<TaskItem> OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private TaskItem Task { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (TaskId > 0)
+        {
+            var existingTask = await TaskService.GetTaskByIdAsync(TaskId);
+            if (existingTask != null)
+            {
+                Task = existingTask;
+            }
+        }
+        else
+        {
+            Task = new TaskItem
+            {
+                Status = TaskStatusEnum.Pending,
+                CreatedDate = DateTime.UtcNow,
+                EstimatedHours = 0,
+                EstimatedMinutes = 0
+            };
+        }
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        await OnSave.InvokeAsync(Task);
+    }
+}
